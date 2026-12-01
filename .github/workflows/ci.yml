@@ -34,6 +34,8 @@ jobs:
       - name: Validate shell scripts
         run: |
           sh -n module/post-fs-data.sh
+          sh -n module/post-mount.sh
+          sh -n module/patch_5ga.sh
           sh -n module/customize.sh
           sh -n module/action.sh
           bash -n .github/scripts/extract_odm_lib.sh
@@ -74,6 +76,8 @@ jobs:
             system.prop \
             customize.sh \
             post-fs-data.sh \
+            post-mount.sh \
+            patch_5ga.sh \
             action.sh \
             nvbk/oplusstanvbk.img \
             META-INF/com/google/android/update-binary \

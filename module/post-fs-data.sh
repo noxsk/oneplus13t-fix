@@ -43,6 +43,7 @@ if [ -f "$MODFILE" ] && [ -L "$NVBK_PATH" ]; then
                 else
                     chcon "u:object_r:vendor_custom_ab_block_device:s0" "$DEV" 2>>"$LOGFILE"
                     ln -sf "$DEV" "$NVBK_PATH" 2>>"$LOGFILE"
+                    chcon -h "u:object_r:vendor_custom_ab_block_device:s0" "$NVBK_PATH" 2>>"$LOGFILE"
                     log "OK oplusstanvbk: ${NVBK_PATH} -> ${DEV}"
                 fi
             else
@@ -115,47 +116,9 @@ mount --bind "$TMPDIR/oplus_camera_algo_traversal_config.json" "$CAMERA_DIR/oplu
 
 # =============================================================================
 # 4. 5G-A / NR-CA Native Feature Injection (non-destructive)
-#    Enables native Oplus 5G-A (NR_ADVANCED) indicator and NR-CA RUS control
-#    without overwriting stock features in my_product.
+#    Also re-checked in post-mount.sh in case a parent overlay on
+#    /my_product/etc/extension (e.g., scene_swap_controller) shadows this mount.
 # =============================================================================
-STOCK_FEATURE_XML="/my_product/etc/extension/com.oplus.oplus-feature.xml"
-RUNTIME_DIR="${MODDIR}/runtime"
-PATCHED_FEATURE_XML="${RUNTIME_DIR}/com.oplus.oplus-feature.xml"
-
-if [ -f "$STOCK_FEATURE_XML" ] && grep -q '</oplus-config>' "$STOCK_FEATURE_XML"; then
-    NEED_5GA=0
-    NEED_NRCA=0
-    grep -q 'oplus.software.radio.icon_nrad_5ga' "$STOCK_FEATURE_XML" || NEED_5GA=1
-    grep -q 'oplus.software.radio.nr_nrca_rus_control' "$STOCK_FEATURE_XML" || NEED_NRCA=1
-
-    if [ "$NEED_5GA" -eq 1 ] || [ "$NEED_NRCA" -eq 1 ]; then
-        mkdir -p "$RUNTIME_DIR"
-        ORIG_CTX=$(ls -Zd "$STOCK_FEATURE_XML" 2>/dev/null | grep -o 'u:object_r:[^ ]*' | head -n 1)
-        awk -v add_5ga="$NEED_5GA" -v add_nrca="$NEED_NRCA" '
-            /<\/oplus-config>/ && !done {
-                if (add_5ga == 1) print "    <oplus-feature name=\"oplus.software.radio.icon_nrad_5ga\"/>"
-                if (add_nrca == 1) print "    <oplus-feature name=\"oplus.software.radio.nr_nrca_rus_control\"/>"
-                done = 1
-            }
-            { print }
-        ' "$STOCK_FEATURE_XML" > "$PATCHED_FEATURE_XML"
-
-        if [ -s "$PATCHED_FEATURE_XML" ] && grep -q '</oplus-config>' "$PATCHED_FEATURE_XML"; then
-            chown 0:0 "$PATCHED_FEATURE_XML"
-            chmod 0644 "$PATCHED_FEATURE_XML"
-            chcon "${ORIG_CTX:-u:object_r:system_file:s0}" "$PATCHED_FEATURE_XML" 2>>"$LOGFILE"
-            if mount --bind "$PATCHED_FEATURE_XML" "$STOCK_FEATURE_XML" 2>>"$LOGFILE"; then
-                log "OK 5G-A/NR-CA: bound patched ${STOCK_FEATURE_XML} (5ga=${NEED_5GA}, nrca=${NEED_NRCA}, ctx=${ORIG_CTX:-default})"
-            else
-                log "ERROR 5G-A/NR-CA: failed to bind ${STOCK_FEATURE_XML}"
-            fi
-        else
-            log "ERROR 5G-A/NR-CA: generated feature XML failed validation, skipped"
-            rm -f "$PATCHED_FEATURE_XML"
-        fi
-    else
-        log "SKIP 5G-A/NR-CA: features already present in ${STOCK_FEATURE_XML}"
-    fi
-else
-    log "SKIP 5G-A/NR-CA: ${STOCK_FEATURE_XML} not found or unexpected format"
+if [ -f "$MODDIR/patch_5ga.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/patch_5ga.sh" post-fs-data
 fi
