@@ -36,10 +36,12 @@ jobs:
           sh -n module/post-fs-data.sh
           sh -n module/post-mount.sh
           sh -n module/patch_5ga.sh
+          sh -n module/status.sh
           sh -n module/customize.sh
           sh -n module/action.sh
           bash -n .github/scripts/extract_odm_lib.sh
           shellcheck .github/scripts/extract_odm_lib.sh
+          node --check module/webroot/app.js
 
       - name: Verify bind-mount sources exist in module/
         run: |
@@ -78,7 +80,11 @@ jobs:
             post-fs-data.sh \
             post-mount.sh \
             patch_5ga.sh \
+            status.sh \
             action.sh \
+            webroot/index.html \
+            webroot/style.css \
+            webroot/app.js \
             nvbk/oplusstanvbk.img \
             META-INF/com/google/android/update-binary \
             META-INF/com/google/android/updater-script; do

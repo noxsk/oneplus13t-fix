@@ -8,6 +8,10 @@ MODDIR=${MODDIR:-${0%/*}}
 LOGFILE="${MODDIR}/post-fs-data.log"
 STAGE="${1:-unknown}"
 
+if [ "$STAGE" = "webui" ] && [ -z "${OP13T_IN_GLOBAL_MNT:-}" ] && [ -r /proc/1/ns/mnt ] && nsenter --mount=/proc/1/ns/mnt -- true 2>/dev/null; then
+    OP13T_IN_GLOBAL_MNT=1 exec nsenter --mount=/proc/1/ns/mnt -- /system/bin/sh "$0" "$@"
+fi
+
 log_5ga() {
     echo "[$(date '+%H:%M:%S')] [${STAGE}] $*" >> "$LOGFILE"
 }
