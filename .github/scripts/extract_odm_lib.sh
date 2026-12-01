@@ -6,15 +6,15 @@ log() { echo "[*] $*" >&2; }
 warn() { echo "[!] $*" >&2; }
 die() { echo "[x] $*" >&2; exit 1; }
 
-extract_and_clean() {
+extract_partitions() {
   local zip_in="$1"
-  local img_out="$2"
-  local base_work="$3"
+  local base_work="$2"
+  local partitions="${3:-odm,oplusstanvbk}"
 
   local temp_dir
   temp_dir=$(mktemp -d "${base_work}/tmp_extract.XXXXXX")
 
-  log "Processing: $zip_in -> $img_out"
+  log "Processing: $zip_in (partitions: $partitions)"
 
   # Extract payload.bin to temp dir, then delete the OTA zip immediately to reduce peak disk usage
   if ! unzip -o "$zip_in" payload.bin -d "$temp_dir" >/dev/null; then
@@ -23,23 +23,30 @@ extract_and_clean() {
   fi
   rm -f "$zip_in"
 
-  # Dump only the odm partition from payload.bin, then delete payload.bin immediately
-  if ! payload-dumper-go -p odm -o "$temp_dir" "$temp_dir/payload.bin" >/dev/null; then
+  # Dump selected partitions from payload.bin, then delete payload.bin immediately
+  if ! payload-dumper-go -p "$partitions" -o "$temp_dir" "$temp_dir/payload.bin" >/dev/null; then
     rm -rf "$temp_dir"
-    die "Failed to dump odm partition from payload.bin"
+    die "Failed to dump partitions (${partitions}) from payload.bin"
   fi
   rm -f "$temp_dir/payload.bin"
 
-  # Find the extracted image within the isolated temp dir
-  local extracted
-  extracted=$(find "$temp_dir" -maxdepth 1 -name "odm*.img" | head -n 1)
-
-  if [[ -f "$extracted" ]]; then
-    mv "$extracted" "$base_work/$img_out"
-    log "Created: $base_work/$img_out"
+  local odm_img
+  odm_img=$(find "$temp_dir" -maxdepth 1 -name "odm*.img" | head -n 1)
+  if [[ -f "$odm_img" ]]; then
+    mv "$odm_img" "$base_work/odm_cos.img"
+    log "Created: $base_work/odm_cos.img"
   else
     rm -rf "$temp_dir"
     die "Failed to locate extracted odm.img"
+  fi
+
+  local nvbk_img
+  nvbk_img=$(find "$temp_dir" -maxdepth 1 -name "oplusstanvbk*.img" | head -n 1)
+  if [[ -f "$nvbk_img" ]]; then
+    mv "$nvbk_img" "$base_work/oplusstanvbk_cos.img"
+    log "Created: $base_work/oplusstanvbk_cos.img"
+  else
+    warn "oplusstanvbk.img not found in payload.bin; keeping existing module/nvbk/oplusstanvbk.img"
   fi
 
   rm -rf "$temp_dir"

@@ -256,17 +256,21 @@ jobs:
             fi
           fi
 
-      - name: Extract COS ODM image
+      - name: Extract COS ODM & NVBK images
         run: |
           source .github/scripts/extract_odm_lib.sh
-          extract_and_clean "${WORK_DIR}/cos.zip" "odm_cos.img" "${WORK_DIR}"
+          extract_partitions "${WORK_DIR}/cos.zip" "${WORK_DIR}" "odm,oplusstanvbk"
           echo "odm_img_path=${WORK_DIR}/odm_cos.img" >> "$GITHUB_ENV"
+          if [ -f "${WORK_DIR}/oplusstanvbk_cos.img" ]; then
+            echo "nvbk_img_path=${WORK_DIR}/oplusstanvbk_cos.img" >> "$GITHUB_ENV"
+          fi
 
-      - name: Update ODM files
+      - name: Update ODM & NVBK files
         run: |
           source .github/scripts/extract_odm_lib.sh
 
           REPO_ODM_ROOT="module/odm"
+          REPO_NVBK_FILE="module/nvbk/oplusstanvbk.img"
           HISTORY_FILE=".github/logs/odm_changes.md"
           CURRENT_REPORT="${WORK_DIR}/current_report.txt"
 
@@ -283,6 +287,16 @@ jobs:
 
           updated_count=0
           missing_count=0
+
+          if [ -n "${nvbk_img_path:-}" ] && [ -f "${nvbk_img_path}" ]; then
+            mkdir -p "$(dirname "$REPO_NVBK_FILE")"
+            if [ ! -f "$REPO_NVBK_FILE" ] || ! cmp -s "$REPO_NVBK_FILE" "${nvbk_img_path}" 2>/dev/null; then
+              cp -f "${nvbk_img_path}" "$REPO_NVBK_FILE"
+              nvbk_md5=$(md5sum "$REPO_NVBK_FILE" | awk '{print $1}')
+              echo "! [UPDATED]   nvbk/oplusstanvbk.img (md5: ${nvbk_md5})" >> "$CURRENT_REPORT"
+              updated_count=$((updated_count + 1))
+            fi
+          fi
 
           while IFS= read -r LOCAL_FILE; do
             REL_PATH="${LOCAL_FILE#"$REPO_ODM_ROOT"/}"
@@ -301,7 +315,7 @@ jobs:
           done < <(find "$REPO_ODM_ROOT" -type f | sort)
 
           if [ "$updated_count" -eq 0 ] && [ "$missing_count" -eq 0 ]; then
-            echo "# No ODM file changes detected" >> "$CURRENT_REPORT"
+            echo "# No ODM/NVBK file changes detected" >> "$CURRENT_REPORT"
           fi
 
           {
@@ -315,7 +329,7 @@ jobs:
 
           cat "$CURRENT_REPORT"
           {
-            echo "### ODM Sync Summary"
+            echo "### ODM & NVBK Sync Summary"
             echo "- Updated: **${updated_count}**"
             echo "- Missing: **${missing_count}**"
             echo
@@ -331,16 +345,16 @@ jobs:
             rm -rf "$WORK_DIR"
           fi
 
-      - name: Commit ODM changes
+      - name: Commit ODM & NVBK changes
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add module/odm .github/logs/odm_changes.md
+          git add module/odm module/nvbk .github/logs/odm_changes.md
           if ! git diff --cached --quiet; then
-            git commit -m "feat: update ODM for ${RELEASE_TAG}"
+            git commit -m "feat: update ODM and NVBK for ${RELEASE_TAG}"
             git push
           else
-            echo "No ODM changes to commit."
+            echo "No ODM/NVBK changes to commit."
           fi
 
   release:

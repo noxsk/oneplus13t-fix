@@ -34,6 +34,8 @@ jobs:
       - name: Validate shell scripts
         run: |
           sh -n module/post-fs-data.sh
+          sh -n module/customize.sh
+          sh -n module/action.sh
           bash -n .github/scripts/extract_odm_lib.sh
           shellcheck .github/scripts/extract_odm_lib.sh
 
@@ -67,7 +69,15 @@ jobs:
           (cd module && zip -r9 "$zip_path" .)
           unzip -t "$zip_path" >/dev/null
 
-          for required in module.prop post-fs-data.sh META-INF/com/google/android/update-binary META-INF/com/google/android/updater-script; do
+          for required in \
+            module.prop \
+            system.prop \
+            customize.sh \
+            post-fs-data.sh \
+            action.sh \
+            nvbk/oplusstanvbk.img \
+            META-INF/com/google/android/update-binary \
+            META-INF/com/google/android/updater-script; do
             unzip -Z1 "$zip_path" | grep -qx "$required" || {
               echo "::error::Missing '${required}' in built ZIP"
               exit 1

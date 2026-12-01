@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         > [!NOTE]
-        > **KernelSU / APatch users:** If photos turn black right after capture (but Pro mode and video work), first try disabling **Umount modules** for the camera app (`com.oplus.camera`) in your manager's App Profile — no root grant needed. See the [README](https://github.com/noxsk/oneplus13t-fix#known-issue-photos-turn-black-after-capture-kernelsu--apatch) for details. If that fixes it, please still submit a report and mention it below.
+        > **KernelSU / APatch users:** If photos turn black right after capture (but Pro mode and video work), first try disabling **Umount modules** for the camera app (`com.oplus.camera`) in your manager's App Profile — no root grant needed. See the [README](https://github.com/noxsk/oneplus13t-fix#%E6%8B%8D%E7%85%A7-1-%E7%A7%92%E5%90%8E%E7%85%A7%E7%89%87%E5%8F%98%E9%BB%91kernelsu--apatch) for details. If that fixes it, please still submit a report and mention it below.
 
   - type: dropdown
     id: status
