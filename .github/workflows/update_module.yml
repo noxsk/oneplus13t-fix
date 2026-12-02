@@ -298,6 +298,29 @@ jobs:
             fi
           fi
 
+          # Sync optional ColorOS 24821 thermal & Wi-Fi blobs outside module/odm/
+          # so KernelSU/APatch never auto-overlays them when disabled in config.prop.
+          sync_optional_file() {
+            local src_rel="$1"
+            local dst_rel="$2"
+            local src_file="${MOUNT_POINT}/${src_rel}"
+            local dst_file="module/optional/${dst_rel}"
+            if [ -f "$src_file" ]; then
+              mkdir -p "$(dirname "$dst_file")"
+              if [ ! -f "$dst_file" ] || ! cmp -s "$dst_file" "$src_file" 2>/dev/null; then
+                cp -Pf "$src_file" "$dst_file"
+                echo "! [UPDATED]   optional/${dst_rel}" >> "$CURRENT_REPORT"
+                updated_count=$((updated_count + 1))
+              fi
+            fi
+          }
+
+          sync_optional_file "etc/temperature_profile/sys_high_temp_protect_OPPO_24821.xml" "thermal/sys_high_temp_protect_OPPO_24821.xml"
+          sync_optional_file "etc/temperature_profile/sys_thermal_control_config.xml" "thermal/sys_thermal_control_config.xml"
+          sync_optional_file "etc/horae/horae_target.conf" "thermal/horae_target.conf"
+          sync_optional_file "etc/wifi/wifisar.cfg" "wifi/wifisar.cfg"
+          sync_optional_file "etc/wifi/peach/bdwlan.elf" "wifi/peach/bdwlan.elf"
+
           while IFS= read -r LOCAL_FILE; do
             REL_PATH="${LOCAL_FILE#"$REPO_ODM_ROOT"/}"
             SOURCE_FILE="$MOUNT_POINT/$REL_PATH"
@@ -350,6 +373,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
           git add module/odm module/nvbk .github/logs/odm_changes.md
+          [ -d module/optional ] && git add module/optional
           if ! git diff --cached --quiet; then
             git commit -m "feat: update ODM and NVBK for ${RELEASE_TAG}"
             git push

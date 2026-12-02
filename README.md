@@ -3,10 +3,10 @@
 用于修复国行 **OnePlus 13T（`PKX110` / `24821`）** 刷入海外版 **OxygenOS（`CPH2723` / OnePlus 13s）** 后的**相机异常、移动信号与 5G / 5G-A（多载波聚合）、电池容量识别与快充配置**问题的一体化 Root 模块（支持 Magisk / KernelSU / APatch）。
 
 - 项目仓库：https://github.com/noxsk/oneplus13t-fix
-- 上游致谢：[kinginu/oneplus13t-fix-camera](https://github.com/kinginu/oneplus13t-fix-camera)、[muink/fix-signal-oneplus13t](https://github.com/muink/fix-signal-oneplus13t)、[rapperskull](https://github.com/rapperskull)、[K58](https://github.com/K58)
+- 上游致谢：[kinginu/oneplus13t-fix-camera](https://github.com/kinginu/oneplus13t-fix-camera)、[kinginu/oneplus13t-esim](https://github.com/kinginu/oneplus13t-esim)、[muink/fix-signal-oneplus13t](https://github.com/muink/fix-signal-oneplus13t)、[rapperskull](https://github.com/rapperskull)、[K58](https://github.com/K58)
 
 > [!IMPORTANT]
-> **已整合信号修复模块**：本模块现已内置 `oplusstanvbk.img` 信号修复（含 5G / 5G-A 多载波聚合 NV 策略与 SAR 区域修正）。如果你此前单独安装过 `fix-signal-oneplus13t` / `oneplus13t-fix-signal`，**请在重启前禁用或卸载旧的独立信号模块**，避免重复挂载冲突。
+> **已整合信号与 eSIM 模块**：本模块现已内置 `oplusstanvbk.img` 信号修复（含 5G / 5G-A 多载波聚合 NV 策略与 SAR 区域修正）以及 `oneplus13t-esim` 原生 eSIM 管理入口。如果你此前单独安装过 `fix-signal-oneplus13t` / `oneplus13t-fix-signal` / `oneplus13t-esim`，**请在重启前禁用或卸载旧的独立模块**，避免重复冲突。
 
 > [!CAUTION]
 > **防回滚（ARB）与回锁警示**：
@@ -29,12 +29,14 @@
    - 通过 `mount --bind` 覆盖 ColorOS `/odm/etc/camera`、`/odm/lib64/camera` 与 `/odm/lib64/hw/camera.oemlayer.so`，并屏蔽冲突的 `oplus_camera_algo_traversal_config.json`。
 3. **电池容量与快充修复**
    - 覆盖 ColorOS `/odm/etc/power_profile`（将电池容量从 13s 的 `5850 mAh` 修正为 13T 的 `6260 mAh`）与 `/odm/firmware/fastchg`（补齐 `24821` 超快充与硅碳电池衰减/充放电配置表）。
-4. **内置 WebUI 状态面板（`webroot/`）**
-   - 支持在 **KernelSU / APatch / MMRL / KSUWebUIStandalone** 中直接打开模块页面，实时可视化检查全部修补项：
-     - 信号与 5G / 5G-A：`oplusstanvbk` 映射与 loop 后端、SAR 属性、`icon_nrad_5ga`（含父目录 Overlay 遮蔽检测）、NR-CA 开关与运营商制式、旧信号模块冲突检测；
-     - 电池与快充：`power_profile` 容量（含 `com.android.settings` Umount 隐藏检测）与 `24821` 硅碳电池快充表；
-     - 相机 ODM：全部 16 项库/配置/屏蔽文件逐项挂载明细；
-     - 系统环境与启动日志：机型/槽位/内核与 `dtbo` 需求检测、`post-fs-data.log` 彩色日志查看、一键复制诊断报告及 5G-A 重新注入。
+4. **eSIM 原生管理入口与可选硬件增强（支持 WebUI 持久化开关）**
+   - 配置保存于 `/data/adb/oneplus13t-fix/config.prop`（升级模块自动保留），可在内置 WebUI 随时开关，修改后重启生效：
+     - **eSIM 原生管理入口（默认开启 · 模式 2）**：参考 `kinginu/oneplus13t-esim`，通过 `ro.vendor.oplus.esim.support=2`（亦支持切换模式 `1` 或关闭）开启系统原生「设置 → 移动网络 → eSIM」入口，并清理遗留的 `eid` 死文件保护原厂 `oplus.esim-1-0` HAL。注意国行 13T 主板无内置海外 eUICC 凭证，适合配合 **eSTK.me / 5ber / 9eSIM** 等实体可写卡插卡槽 2 使用。
+     - **24821 温控与高温保护（默认开启）**：在通过 `Update Module` 同步 ColorOS 24821 温控配置后自动接管原厂 13s 温控；未同步时保持原厂配置不变。
+     - **UFCS 融合快充（默认关闭）**：开启后无损将 `/odm/etc/devices_config/devices_config.json` 中的 `ufcs_support` 切换为 `true`，以启用系统内置的 `ufcsd` 协议栈。
+     - **Wi-Fi 区域 SAR 解除 / 射频（默认关闭）**：开启后优先挂载同步的 ColorOS 24821 `wifisar.cfg` / `bdwlan.elf`，未预置时动态解除印度版 `wifisar.cfg` 的发射功率回退（始终保留原厂 `regdb.bin`，不影响 6GHz / Wi-Fi 7）。
+5. **内置 WebUI 状态与开关面板（`webroot/`）**
+   - 支持在 **KernelSU / APatch / MMRL / KSUWebUIStandalone** 中直接打开模块页面，实时检查全部修补项（信号/5G-A、eSIM 与原厂 HAL、电池/快充/UFCS、相机 16 项挂载、温控/Wi-Fi、引导与日志），并提供交互式功能开关与一键复制诊断报告。
 
 ## 兼容功能
 

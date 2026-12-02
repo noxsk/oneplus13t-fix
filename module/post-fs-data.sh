@@ -63,7 +63,6 @@ fi
 chown -R 0:0 "$MODPATH/odm"
 find "$MODPATH/odm" -type d -exec chmod 0755 {} +
 find "$MODPATH/odm" -type f -exec chmod 0644 {} +
-[ -f "$MODPATH/odm/bin/hw/vendor.oplus.hardware.eid@1.0-service" ] && chmod 0755 "$MODPATH/odm/bin/hw/vendor.oplus.hardware.eid@1.0-service"
 
 
 # =============================================================================
@@ -121,4 +120,12 @@ mount --bind "$TMPDIR/oplus_camera_algo_traversal_config.json" "$CAMERA_DIR/oplu
 # =============================================================================
 if [ -f "$MODDIR/patch_5ga.sh" ]; then
     MODDIR="$MODDIR" sh "$MODDIR/patch_5ga.sh" post-fs-data
+fi
+
+# =============================================================================
+# 5. Configurable Patches (eSIM / Thermal / UFCS / Wi-Fi)
+#    Also re-checked in post-mount.sh to sit above KernelSU /odm/etc overlays.
+# =============================================================================
+if [ -f "$MODDIR/patch_optional.sh" ]; then
+    MODDIR="$MODDIR" sh "$MODDIR/patch_optional.sh" post-fs-data
 fi

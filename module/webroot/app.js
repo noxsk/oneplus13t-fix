@@ -4,18 +4,27 @@
   const MODDIR = "/data/adb/modules/oneplus13t-fix";
   const STATUS_CMD = `MODDIR="${MODDIR}" sh "${MODDIR}/status.sh"`;
   const PATCH_5GA_CMD = `MODDIR="${MODDIR}" sh "${MODDIR}/patch_5ga.sh" webui`;
+  const CONFIG_SCRIPT = `${MODDIR}/config.sh`;
 
   const GROUPS = ["signal", "battery", "camera", "system"];
   const STATUS_TEXT = {
     ok: "已生效",
     warn: "需注意",
     fail: "未生效",
-    info: "提示"
+    info: "提示",
+    off: "未开启"
   };
 
   let latestData = null;
+  let previewConfig = {
+    ESIM_MODE: "2",
+    ENABLE_THERMAL: "1",
+    ENABLE_UFCS: "0",
+    ENABLE_WIFI: "0"
+  };
   let toastTimer = null;
   let isLoading = false;
+  let isSavingConfig = false;
 
   const $ = (id) => document.getElementById(id);
 
@@ -115,6 +124,12 @@
   function parseStatusOutput(raw) {
     const data = {
       meta: {},
+      config: {
+        ESIM_MODE: "2",
+        ENABLE_THERMAL: "1",
+        ENABLE_UFCS: "0",
+        ENABLE_WIFI: "0"
+      },
       items: [],
       cameraMounts: [],
       logLines: []
@@ -124,7 +139,7 @@
     const lines = String(raw || "").split(/\r?\n/);
 
     for (const line of lines) {
-      if (line === "@META" || line === "@CHECKS" || line === "@CAMERA_MOUNTS" || line === "@LOG" || line === "@END") {
+      if (line === "@META" || line === "@CONFIG" || line === "@CHECKS" || line === "@CAMERA_MOUNTS" || line === "@LOG" || line === "@END") {
         section = line;
         continue;
       }
@@ -133,6 +148,11 @@
         const eq = line.indexOf("=");
         if (eq > 0) {
           data.meta[line.slice(0, eq)] = line.slice(eq + 1);
+        }
+      } else if (section === "@CONFIG") {
+        const eq = line.indexOf("=");
+        if (eq > 0) {
+          data.config[line.slice(0, eq)] = line.slice(eq + 1);
         }
       } else if (section === "@CHECKS") {
         if (!line.startsWith("ITEM\t")) continue;
@@ -166,6 +186,20 @@
   }
 
   function buildPreviewSample() {
+    const cfg = previewConfig;
+    const esimLine = cfg.ESIM_MODE === "0"
+      ? "ITEM\tesim\tsignal\toff\teSIM 原生管理入口 & HAL\t已关闭（可在上方功能开关开启，推荐模式 2）\t配置模式: 0 (关闭);;原厂 eSIM HAL: running\t"
+      : `ITEM\tesim\tsignal\tok\teSIM 原生管理入口 & HAL\t已生效 · 模式 ${cfg.ESIM_MODE} (${cfg.ESIM_MODE === "1" ? "SIM2 GPIO 切换模式" : "独立 LPA 模式，支持 eSTK/5ber/9eSIM"})\tro.vendor.oplus.esim.support: ${cfg.ESIM_MODE};;原厂 eSIM HAL (oplus.esim-1-0): running;;Google LPA (EuiccGoogle): 已就绪\t`;
+    const ufcsLine = cfg.ENABLE_UFCS === "1"
+      ? "ITEM\tufcs\tbattery\tok\tUFCS 融合快充 (可选)\t已启用 ufcs_support=true\t配置开关: 开启 (ENABLE_UFCS=1);;ufcs_support: true\t"
+      : "ITEM\tufcs\tbattery\toff\tUFCS 融合快充 (可选·默认关闭)\t未开启（保持原厂 OxygenOS 策略）\t配置开关: 关闭 (ENABLE_UFCS=0);;devices_config.json: ufcs_support=false\t";
+    const thermLine = cfg.ENABLE_THERMAL === "1"
+      ? "ITEM\tthermal\tsystem\tinfo\t24821 温控与高温保护\t已启用 · 待通过 Update Module 同步 ColorOS 24821 温控文件\t配置开关: 开启 (ENABLE_THERMAL=1);;已打包 ColorOS 温控数: 0/3\t"
+      : "ITEM\tthermal\tsystem\toff\t24821 温控与高温保护\t已关闭（使用 OxygenOS 13s 原厂温控）\t配置开关: 关闭 (ENABLE_THERMAL=0)\t";
+    const wifiLine = cfg.ENABLE_WIFI === "1"
+      ? "ITEM\twifi_sar\tsystem\tok\tWi-Fi 区域 SAR 解除 / 射频 (可选)\t已生效 · 动态解除印度 SAR 降功率 ([0,0])\t配置开关: 开启 (ENABLE_WIFI=1);;regdb.bin: 保留原厂 (保护 6GHz)\t"
+      : "ITEM\twifi_sar\tsystem\toff\tWi-Fi 区域 SAR 解除 / 射频 (可选·默认关闭)\t未开启（保持原厂 Wi-Fi 与 6GHz 法规配置）\t配置开关: 关闭 (ENABLE_WIFI=0);;regdb.bin: 始终保留原厂不改动\t";
+
     const sample = [
       "@META",
       "mod_id=oneplus13t-fix",
@@ -177,24 +211,33 @@
       "market_name=OnePlus 13s",
       "prjname=24821",
       "display_id=CPH2723_17.0.1.201(EX01)",
-      "oplus_version=V17.0.1",
-      "android_version=16",
+      "oplus_version=V17.0.0",
+      "android_version=17",
       "slot=_b",
-      "kernel_full=6.6.89-android15-8-g12345678",
-      "kernel_version=6.6.89",
+      "kernel_full=6.6.118-android15-8-gc4127a25dcf3",
+      "kernel_version=6.6.118",
       "check_time=预览模式",
+      "@CONFIG",
+      `ESIM_MODE=${cfg.ESIM_MODE}`,
+      `ENABLE_THERMAL=${cfg.ENABLE_THERMAL}`,
+      `ENABLE_UFCS=${cfg.ENABLE_UFCS}`,
+      `ENABLE_WIFI=${cfg.ENABLE_WIFI}`,
       "@CHECKS",
       "ITEM\tnvbk\tsignal\tok\t基带 NVBK 替换 (oplusstanvbk)\t已挂载 ColorOS 基带 (sdf8_mod)\t目标分区: /dev/block/bootdevice/by-name/oplusstanvbk_b;;指向设备: /dev/block/sdf8_mod;;镜像绑定: /data/adb/modules/oneplus13t-fix/nvbk/mounted;;源镜像大小: 964K;;源镜像 MD5: 1faf02944a52e2e72aeb7e0d1298453e\t",
       "ITEM\tsar\tsignal\tok\tSAR 区域属性重置\t已置空，解除海外频段/功率限制\t属性名: ro.vendor.oplus.radio.sar_regionmark;;当前值: (空)\t",
       "ITEM\ticon_5ga\tsignal\tok\t5G-A 状态栏图标特性\t已注入 icon_nrad_5ga 特性开关\t配置文件: /my_product/etc/extension/com.oplus.oplus-feature.xml;;icon_nrad_5ga: 已存在;;挂载状态: 已位于父目录 Overlay 之上 (#408 > #404)\t",
       "ITEM\tnrca\tsignal\tok\tNR-CA 多载波聚合 & 运营商\tNR-CA 开关已启用 · 当前网络 NR_SA,LTE\tnr_nrca_rus_control: 已存在;;在网运营商: 中国联通,CHINA MOBILE;;网络制式: NR_SA,LTE;;卡槽1配置: 1002_CU;;卡槽2配置: 1006_CMHK\t",
-      "ITEM\tconflict_mod\tsignal\tok\t冲突信号模块检测\t无冲突模块\t扫描目录: /data/adb/modules;;结果: 未发现冲突\t",
+      esimLine,
+      "ITEM\tconflict_mod\tsignal\tok\t旧版独立模块冲突检测\t无冲突模块\t扫描目录: /data/adb/modules;;结果: 未发现冲突\t",
       "ITEM\tpower_profile\tbattery\tok\t电池容量配置 (power_profile)\t已生效 (6260 mAh · 设置应用可见)\t目录挂载: 已挂载 /odm/etc/power_profile;;power_profile 容量: 6260 mAh;;内核设计容量: 6260 mAh;;设置应用可见性: 可见\t",
       "ITEM\tfastchg\tbattery\tok\t硅碳电池与快充固件 (fastchg)\t已挂载 24821 快充配置与 3/3 硅碳电池表\t目录挂载: 已挂载 /odm/firmware/fastchg;;机型目录 24821: 存在;;硅碳电池配置表: 3/3 (si_loss / dchg_ctrl / eis)\t",
+      ufcsLine,
       "ITEM\tcam_libs\tcamera\tok\t相机核心库 (lib64)\t2/2 挂载正常\t/odm/lib64/camera: 已挂载;;/odm/lib64/hw/camera.oemlayer.so: 已挂载\t",
       "ITEM\tcam_configs\tcamera\tok\t相机配置与算法模型 (etc/camera)\t13/13 项挂载正常\t已挂载项: 13/13;;包含目录: config / dng / omoji / Owl_Algo_model 及 9 项配置文件\t",
-      "ITEM\tcam_mask\tcamera\tok\t冲突相机配置屏蔽\t已空文件覆盖 traversal_config\t目标文件: /odm/etc/camera/oplus_camera_algo_traversal_config.json;;挂载状态: 已挂载;;文件大小: 0 B（已屏蔽）\t",
-      "ITEM\tdtbo\tsystem\tok\t机型校验 & OOS 15 dtbo 引导\t24821 匹配 · 内核 6.6.89 无需修补 dtbo\t设备项目号: 24821 (OnePlus 13T CN);;内核版本: 6.6.89-android15;;dtbo 引导补丁: 无需（OOS 16/17 内核 >= 6.6.89）\t",
+      "ITEM\tcam_mask\tcamera\tok\t冲突相机配置屏蔽\t原厂系统不含该冲突文件（无需屏蔽）\t目标文件: /odm/etc/camera/oplus_camera_algo_traversal_config.json;;状态: 当前 OxygenOS 版本不存在该冲突文件\t",
+      thermLine,
+      wifiLine,
+      "ITEM\tdtbo\tsystem\tok\t机型校验 & OOS 15 dtbo 引导\t24821 匹配 · 内核 6.6.118 无需修补 dtbo\t设备项目号: 24821 (OnePlus 13T CN);;内核版本: 6.6.118-android15;;dtbo 引导补丁: 无需（OOS 16/17 内核 >= 6.6.89）\t",
       "@CAMERA_MOUNTS",
       "MOUNT\t/odm/etc/camera/config\t1",
       "MOUNT\t/odm/etc/camera/dng\t1",
@@ -211,11 +254,14 @@
       "MOUNT\t/odm/etc/camera/vainr_cfg.json\t1",
       "MOUNT\t/odm/lib64/camera\t1",
       "MOUNT\t/odm/lib64/hw/camera.oemlayer.so\t1",
-      "MOUNT\t/odm/etc/camera/oplus_camera_algo_traversal_config.json\t1",
+      "MOUNT\t/odm/etc/camera/oplus_camera_algo_traversal_config.json\t2",
       "@LOG",
       "[08:00:01] Slot: _b, target: /dev/block/bootdevice/by-name/oplusstanvbk_b",
       "[08:00:01] OK oplusstanvbk: /dev/block/bootdevice/by-name/oplusstanvbk_b -> /dev/block/sdf8_mod",
       "[08:00:02] [post-fs-data] OK 5G-A/NR-CA: bound patched /my_product/etc/extension/com.oplus.oplus-feature.xml (5ga=1, nrca=0)",
+      "[08:00:02] [post-fs-data] OK eSIM: set ro.vendor.oplus.esim.support=2",
+      "[08:00:02] [post-fs-data] SKIP UFCS: disabled by config (default off)",
+      "[08:00:02] [post-fs-data] SKIP Wi-Fi: disabled by config (default off)",
       "[08:00:03] [post-mount] OK 5G-A/NR-CA: bound patched /my_product/etc/extension/com.oplus.oplus-feature.xml (5ga=1, nrca=0)",
       "@END"
     ].join("\n");
@@ -331,9 +377,26 @@
     return card;
   }
 
+  function renderConfigControls(config) {
+    const esimVal = String(config.ESIM_MODE ?? "2");
+    document.querySelectorAll("#segEsim .seg-btn").forEach((btn) => {
+      const active = btn.getAttribute("data-val") === esimVal;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-checked", String(active));
+    });
+    const tThermal = $("toggleThermal");
+    const tUfcs = $("toggleUfcs");
+    const tWifi = $("toggleWifi");
+    if (tThermal) tThermal.checked = String(config.ENABLE_THERMAL ?? "1") === "1";
+    if (tUfcs) tUfcs.checked = String(config.ENABLE_UFCS ?? "0") === "1";
+    if (tWifi) tWifi.checked = String(config.ENABLE_WIFI ?? "0") === "1";
+  }
+
   function renderData(data) {
     latestData = data;
-    const { meta, items, cameraMounts, logLines } = data;
+    const { meta, config, items, cameraMounts, logLines } = data;
+
+    renderConfigControls(config || {});
 
     // Header & Device metadata
     $("modVersionBadge").textContent = meta.mod_version || "未知版本";
@@ -345,11 +408,13 @@
     $("metaTime").textContent = `上次检测：${meta.check_time || "--"}`;
     $("metaCode").textContent = `versionCode ${meta.mod_version_code || "--"}`;
 
-    // Overall summary calculation
-    const total = items.length;
-    const failCount = items.filter((x) => x.status === "fail").length;
-    const warnCount = items.filter((x) => x.status === "warn").length;
-    const okCount = items.filter((x) => x.status === "ok" || x.status === "info").length;
+    // Overall summary calculation (exclude disabled-by-config "off" items from denominator)
+    const activeItems = items.filter((x) => x.status !== "off");
+    const total = activeItems.length;
+    const failCount = activeItems.filter((x) => x.status === "fail").length;
+    const warnCount = activeItems.filter((x) => x.status === "warn").length;
+    const okCount = activeItems.filter((x) => x.status === "ok" || x.status === "info").length;
+    const offCount = items.length - total;
     const ratioPct = total > 0 ? Math.round((okCount / total) * 100) : 0;
 
     const ring = $("overallRing");
@@ -374,11 +439,13 @@
       ring.classList.add("warn");
       fill.classList.add("warn");
       $("overallTitle").textContent = `核心已生效 · ${warnCount} 项需注意`;
-      $("overallSub").textContent = "请查看自动展开的提示项（例如设置应用 Umount 或冲突模块）";
+      $("overallSub").textContent = "请查看自动展开的提示项（例如重启生效或设置 Umount）";
     } else {
       ring.classList.add("ok");
-      $("overallTitle").textContent = "全部修补已生效";
-      $("overallSub").textContent = `信号、5G-A、电池与相机共 ${total} 项检测全部通过`;
+      $("overallTitle").textContent = "全部已启用修补正常";
+      $("overallSub").textContent = offCount > 0
+        ? `${total} 项启用检测全部通过 · 另有 ${offCount} 项可选增强未开启`
+        : `信号、5G-A、eSIM、电池与相机共 ${total} 项检测全部通过`;
     }
 
     // Highlight 5G-A repair action card if icon_5ga failed
@@ -393,6 +460,7 @@
     // Render grouped sections
     for (const grp of GROUPS) {
       const grpItems = items.filter((x) => x.group === grp);
+      const grpActive = grpItems.filter((x) => x.status !== "off");
       const listEl = $(`list-${grp}`);
       const badgeEl = $(`badge-${grp}`);
       const cntEl = $(`cnt-${grp}`);
@@ -403,11 +471,11 @@
         listEl.appendChild(renderCheckCard(item));
       }
 
-      const grpPass = grpItems.filter((x) => x.status === "ok" || x.status === "info").length;
-      const grpFail = grpItems.some((x) => x.status === "fail");
-      const grpWarn = grpItems.some((x) => x.status === "warn");
+      const grpPass = grpActive.filter((x) => x.status === "ok" || x.status === "info").length;
+      const grpFail = grpActive.some((x) => x.status === "fail");
+      const grpWarn = grpActive.some((x) => x.status === "warn");
 
-      const ratioStr = `${grpPass}/${grpItems.length}`;
+      const ratioStr = `${grpPass}/${grpActive.length}`;
       badgeEl.textContent = `${ratioStr} 通过`;
       cntEl.textContent = ratioStr;
       dotEl.className = `pill-dot ${grpFail ? "fail" : grpWarn ? "warn" : "ok"}`;
@@ -457,7 +525,7 @@
 
   function buildDiagnosticReport(data) {
     if (!data) return "";
-    const { meta, items, cameraMounts, logLines } = data;
+    const { meta, config, items, cameraMounts, logLines } = data;
     const out = [];
     out.push(`# OnePlus 13T Fix 诊断报告`);
     out.push(`- 模块版本: ${meta.mod_version || "?"} (versionCode=${meta.mod_version_code || "?"})`);
@@ -466,6 +534,9 @@
     out.push(`- 激活槽位: ${meta.slot || "?"}`);
     out.push(`- 内核版本: ${meta.kernel_full || "?"}`);
     out.push(`- 检测时间: ${meta.check_time || "?"}`);
+    if (config) {
+      out.push(`- 功能开关: ESIM_MODE=${config.ESIM_MODE}, THERMAL=${config.ENABLE_THERMAL}, UFCS=${config.ENABLE_UFCS}, WIFI=${config.ENABLE_WIFI}`);
+    }
     out.push("");
     out.push("## 修补状态明细");
     for (const item of items) {
@@ -549,8 +620,66 @@
     }
   }
 
+  async function updateConfig(key, value) {
+    if (isSavingConfig) return;
+    isSavingConfig = true;
+    setConfigDisabled(true);
+
+    if (!hasKsuBridge()) {
+      previewConfig[key] = String(value);
+      $("rebootHintBadge").classList.remove("hidden");
+      renderData(buildPreviewSample());
+      setConfigDisabled(false);
+      isSavingConfig = false;
+      showToast(`预览模式：已切换 ${key}=${value}`);
+      return;
+    }
+
+    const cmd = `sh "${CONFIG_SCRIPT}" set ${key} ${value}`;
+    const res = await ksuExec(cmd);
+    setConfigDisabled(false);
+    isSavingConfig = false;
+
+    if (res.errno === 0) {
+      $("rebootHintBadge").classList.remove("hidden");
+      showToast("配置已保存，重启手机后生效");
+      await refreshStatus(true);
+    } else {
+      showToast(`保存失败 (errno=${res.errno}): ${res.stderr || res.stdout}`);
+      if (latestData && latestData.config) {
+        renderConfigControls(latestData.config);
+      }
+    }
+  }
+
+  function setConfigDisabled(disabled) {
+    document.querySelectorAll("#segEsim .seg-btn").forEach((b) => {
+      b.disabled = disabled;
+    });
+    ["toggleThermal", "toggleUfcs", "toggleWifi"].forEach((id) => {
+      const el = $(id);
+      if (el) el.disabled = disabled;
+    });
+  }
+
   function bindEvents() {
     $("btnRefresh").addEventListener("click", () => refreshStatus(false));
+
+    document.querySelectorAll("#segEsim .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const val = btn.getAttribute("data-val");
+        if (val !== null) updateConfig("ESIM_MODE", val);
+      });
+    });
+
+    ["toggleThermal", "toggleUfcs", "toggleWifi"].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener("change", () => {
+        const key = el.getAttribute("data-key");
+        if (key) updateConfig(key, el.checked ? "1" : "0");
+      });
+    });
 
     $("btnCopy").addEventListener("click", async () => {
       if (!latestData) {

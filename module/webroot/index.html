@@ -18,7 +18,7 @@
             <h1>OnePlus 13T Fix</h1>
             <span id="modVersionBadge" class="version-pill">检测中...</span>
           </div>
-          <p class="brand-sub">OxygenOS 相机 · 信号 5G/5G-A · 电池修补状态</p>
+          <p class="brand-sub">OxygenOS 相机 · 信号 5G-A · eSIM · 电池与可选增强</p>
         </div>
       </div>
       <div class="topbar-actions">
@@ -67,12 +67,12 @@
       <div class="quick-pills" id="groupNav">
         <button type="button" class="group-pill" data-target="sec-signal">
           <span class="pill-dot" id="dot-signal"></span>
-          <span>信号 / 5G-A</span>
+          <span>信号 / eSIM</span>
           <strong id="cnt-signal">-/-</strong>
         </button>
         <button type="button" class="group-pill" data-target="sec-battery">
           <span class="pill-dot" id="dot-battery"></span>
-          <span>电池快充</span>
+          <span>电池 / UFCS</span>
           <strong id="cnt-battery">-/-</strong>
         </button>
         <button type="button" class="group-pill" data-target="sec-camera">
@@ -82,7 +82,7 @@
         </button>
         <button type="button" class="group-pill" data-target="sec-system">
           <span class="pill-dot" id="dot-system"></span>
-          <span>引导环境</span>
+          <span>温控 / Wi-Fi</span>
           <strong id="cnt-system">-/-</strong>
         </button>
       </div>
@@ -120,6 +120,64 @@
       <button id="btnPatch5ga" class="action-btn" type="button">重新注入 5G-A</button>
     </section>
 
+    <!-- Feature Toggles Card -->
+    <section class="config-card" id="configCard">
+      <div class="config-header">
+        <div>
+          <h3>可选功能开关</h3>
+          <p class="config-sub">配置持久化于 <code>/data/adb/oneplus13t-fix/config.prop</code>，升级模块不丢失，修改后重启生效</p>
+        </div>
+        <span id="rebootHintBadge" class="reboot-badge hidden">重启生效</span>
+      </div>
+
+      <div class="config-list">
+        <div class="config-row config-row-stack">
+          <div class="config-info">
+            <div class="config-title">eSIM 原生管理入口</div>
+            <div class="config-desc">默认模式 2（独立 LPA，兼容 eSTK / 5ber 等实体可写卡插卡槽 2）</div>
+          </div>
+          <div class="segmented" id="segEsim" role="radiogroup" aria-label="eSIM 模式">
+            <button type="button" class="seg-btn" data-val="0">关闭</button>
+            <button type="button" class="seg-btn" data-val="2">模式 2 · 推荐</button>
+            <button type="button" class="seg-btn" data-val="1">模式 1 · GPIO</button>
+          </div>
+        </div>
+
+        <div class="config-row">
+          <div class="config-info">
+            <div class="config-title">24821 温控与高温保护</div>
+            <div class="config-desc">默认开启；同步 ColorOS 24821 温控包后自动接管原厂 13s 温控</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="toggleThermal" data-key="ENABLE_THERMAL" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="config-row">
+          <div class="config-info">
+            <div class="config-title">UFCS 融合快充 <span class="tag-default">默认关闭</span></div>
+            <div class="config-desc">无损开启 <code>devices_config.json</code> 中的 <code>ufcs_support</code></div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="toggleUfcs" data-key="ENABLE_UFCS" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="config-row">
+          <div class="config-info">
+            <div class="config-title">Wi-Fi 区域 SAR 解除 / 射频 <span class="tag-default">默认关闭</span></div>
+            <div class="config-desc">解除印度版 <code>wifisar.cfg</code> 降功率回退（保留 <code>regdb.bin</code> 不影响 6GHz）</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="toggleWifi" data-key="ENABLE_WIFI" />
+            <span class="slider"></span>
+          </label>
+        </div>
+      </div>
+    </section>
+
     <!-- Categorized Check Sections -->
     <main class="sections-wrap">
       <section class="check-section" id="sec-signal">
@@ -134,7 +192,7 @@
                 <path d="M22 4v16"></path>
               </svg>
             </span>
-            <h3>信号与 5G / 5G-A</h3>
+            <h3>信号 · 5G-A · eSIM</h3>
           </div>
           <span class="section-count" id="badge-signal">--</span>
         </div>
@@ -151,7 +209,7 @@
                 <path d="M11 10l-2 2h4l-2 2"></path>
               </svg>
             </span>
-            <h3>电池容量与快充</h3>
+            <h3>电池容量 · 快充 · UFCS</h3>
           </div>
           <span class="section-count" id="badge-battery">--</span>
         </div>
@@ -196,7 +254,7 @@
                 <line x1="15" y1="20" x2="15" y2="23"></line>
               </svg>
             </span>
-            <h3>系统与引导环境</h3>
+            <h3>温控 · Wi-Fi · 引导环境</h3>
           </div>
           <span class="section-count" id="badge-system">--</span>
         </div>

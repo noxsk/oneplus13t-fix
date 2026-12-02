@@ -36,6 +36,8 @@ jobs:
           sh -n module/post-fs-data.sh
           sh -n module/post-mount.sh
           sh -n module/patch_5ga.sh
+          sh -n module/patch_optional.sh
+          sh -n module/config.sh
           sh -n module/status.sh
           sh -n module/customize.sh
           sh -n module/action.sh
@@ -80,6 +82,8 @@ jobs:
             post-fs-data.sh \
             post-mount.sh \
             patch_5ga.sh \
+            patch_optional.sh \
+            config.sh \
             status.sh \
             action.sh \
             webroot/index.html \

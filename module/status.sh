@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# Collects live patch status for OnePlus 13T Fix WebUI & CLI diagnostics.
+# Collects live patch status and persistent feature config for OnePlus 13T Fix WebUI & CLI.
 # Outputs a deterministic section + tab-delimited format safe for Android /system/bin/sh.
 
 PATH="/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:/system/bin:/vendor/bin:${PATH}"
@@ -22,7 +22,7 @@ emit_kv() {
 }
 
 emit_item() {
-    # id, group, status(ok|warn|fail|info), title, summary, detail(;; separated), tip
+    # id, group, status(ok|warn|fail|info|off), title, summary, detail(;; separated), tip
     printf 'ITEM\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
         "$(clean "$1")" \
         "$(clean "$2")" \
@@ -54,6 +54,24 @@ read_prop_file() {
 ver_num() {
     echo "$1" | awk -F. '{ printf("%d%03d%03d%03d\n", $1+0, $2+0, $3+0, $4+0); }'
 }
+
+# Load persistent feature toggles
+ESIM_MODE=2
+ENABLE_THERMAL=1
+ENABLE_UFCS=0
+ENABLE_WIFI=0
+if [ -f "${MODDIR}/config.sh" ]; then
+    while IFS='=' read -r k v; do
+        case "$k" in
+            ESIM_MODE) ESIM_MODE="$v" ;;
+            ENABLE_THERMAL) ENABLE_THERMAL="$v" ;;
+            ENABLE_UFCS) ENABLE_UFCS="$v" ;;
+            ENABLE_WIFI) ENABLE_WIFI="$v" ;;
+        esac
+    done <<EOF
+$(sh "${MODDIR}/config.sh" dump 2>/dev/null)
+EOF
+fi
 
 # =============================================================================
 # 1. Device & Module Metadata
@@ -92,6 +110,12 @@ emit_kv kernel_full "${KERNEL_FULL:-unknown}"
 emit_kv kernel_version "${KERNEL_VER:-unknown}"
 emit_kv check_time "${CHECK_TIME:-}"
 emit_kv mountinfo_source "$MOUNTINFO"
+
+echo "@CONFIG"
+emit_kv ESIM_MODE "$ESIM_MODE"
+emit_kv ENABLE_THERMAL "$ENABLE_THERMAL"
+emit_kv ENABLE_UFCS "$ENABLE_UFCS"
+emit_kv ENABLE_WIFI "$ENABLE_WIFI"
 
 # =============================================================================
 # 2. Patch Status Checks
@@ -209,13 +233,13 @@ else
             "5G-A 状态栏图标特性" \
             "被父目录 Overlay 遮蔽（未生效）" \
             "配置文件: ${STOCK_FEATURE_XML};;icon_nrad_5ga: 缺失;;父目录 Overlay 序号: #${EXT_DIR_LINE};;文件挂载序号: #${EXT_XML_LINE}" \
-            "检测到其他模块在更晚阶段挂载了 /my_product/etc/extension。可点击下方「重新注入 5G-A 特性」或更新至含 post-mount.sh 的版本后重启。"
+            "检测到其他模块在更晚阶段挂载了 /my_product/etc/extension。可点击上方「重新注入 5G-A」或确认已刷入含 post-mount.sh 的版本后重启。"
     else
         emit_item "icon_5ga" "signal" "fail" \
             "5G-A 状态栏图标特性" \
             "未检测到 icon_nrad_5ga 特性" \
             "配置文件: ${STOCK_FEATURE_XML};;icon_nrad_5ga: 缺失;;文件挂载序号: #${EXT_XML_LINE}" \
-            "可尝试点击下方「重新注入 5G-A 特性」后重启，或查看启动日志排查。"
+            "可尝试点击上方「重新注入 5G-A」后重启，或查看启动日志排查。"
     fi
 fi
 
@@ -240,9 +264,49 @@ else
         "建议重新执行 5G-A/NR-CA 特征注入并重启。"
 fi
 
-# --- [Signal 5] Legacy Conflicting Signal Modules ---
+# --- [Signal 5] eSIM Native Entry & Stock HAL ---
+ESIM_PROP=$(getprop ro.vendor.oplus.esim.support 2>/dev/null)
+ESIM_SVC=$(getprop init.svc.oplus.esim-1-0 2>/dev/null)
+ESIM_GPIO=$(getprop persist.vendor.oplus.radio.esim.gpio.status 2>/dev/null)
+HAS_EUICC_PKG=0
+[ -d "/product/priv-app/EuiccGoogle" ] || [ -d "/system_ext/priv-app/EuiccGoogle" ] && HAS_EUICC_PKG=1
+if [ "$HAS_EUICC_PKG" -eq 0 ] && pm list packages 2>/dev/null | grep -qx 'package:com.google.android.euicc'; then
+    HAS_EUICC_PKG=1
+fi
+HAS_DEAD_EID=0
+[ -f "${MODDIR}/odm/bin/hw/vendor.oplus.hardware.eid@1.0-service" ] && HAS_DEAD_EID=1
+
+if [ "$ESIM_MODE" = "0" ]; then
+    emit_item "esim" "signal" "off" \
+        "eSIM 原生管理入口 & HAL" \
+        "已关闭（可在上方功能开关开启，推荐模式 2）" \
+        "配置模式: 0 (关闭);;当前属性值: ${ESIM_PROP:-未设置};;原厂 eSIM HAL (oplus.esim-1-0): ${ESIM_SVC:-未知};;Google LPA: $( [ "$HAS_EUICC_PKG" -eq 1 ] && echo '已预装' || echo '未检测到' );;旧版 eID 干扰文件: $( [ "$HAS_DEAD_EID" -eq 0 ] && echo '已清理' || echo '仍存在' )" \
+        ""
+elif [ "$ESIM_PROP" = "$ESIM_MODE" ] && [ "$ESIM_SVC" = "running" ]; then
+    MODE_DESC="独立 LPA 模式 (支持 eSTK/5ber/9eSIM)"
+    [ "$ESIM_MODE" = "1" ] && MODE_DESC="SIM2 GPIO 切换模式 (ColorOS 风格)"
+    emit_item "esim" "signal" "ok" \
+        "eSIM 原生管理入口 & HAL" \
+        "已生效 · 模式 ${ESIM_MODE} (${MODE_DESC})" \
+        "ro.vendor.oplus.esim.support: ${ESIM_PROP};;原厂 eSIM HAL (oplus.esim-1-0): running (未受 eID 破坏);;Google LPA (EuiccGoogle): $( [ "$HAS_EUICC_PKG" -eq 1 ] && echo '已就绪' || echo '未检测到' );;GPIO 状态: ${ESIM_GPIO:-0};;说明: 国行 13T 无内置海外 eUICC 凭证，请配合实体可写卡 (eSTK/5ber) 插卡槽 2 使用" \
+        ""
+elif [ "$ESIM_SVC" != "running" ]; then
+    emit_item "esim" "signal" "fail" \
+        "eSIM 原生管理入口 & HAL" \
+        "原厂 eSIM HAL 未运行 (${ESIM_SVC:-stopped})" \
+        "ro.vendor.oplus.esim.support: ${ESIM_PROP:-未设置} (期望 ${ESIM_MODE});;原厂 eSIM HAL: ${ESIM_SVC:-未知};;旧版 eID 干扰文件: $( [ "$HAS_DEAD_EID" -eq 0 ] && echo '已清理' || echo '仍存在' )" \
+        "请确认没有其他旧版相机模块覆盖 /odm/bin/hw/vendor.oplus.hardware.esim@1.0-service，重启后复查。"
+else
+    emit_item "esim" "signal" "warn" \
+        "eSIM 原生管理入口 & HAL" \
+        "配置已设为模式 ${ESIM_MODE}，当前属性为 ${ESIM_PROP:-未设置}（重启生效）" \
+        "期望模式: ${ESIM_MODE};;当前属性值: ${ESIM_PROP:-未设置};;原厂 eSIM HAL: ${ESIM_SVC:-未知}" \
+        "更改 eSIM 模式后请重启手机使 TeleService 重新加载设置入口。"
+fi
+
+# --- [Signal 6] Legacy Conflicting Signal / eSIM Modules ---
 CONFLICTS=""
-for legacy in fix-signal-oneplus13t fix-signal-oneplus13T oneplus13t-fix-signal; do
+for legacy in fix-signal-oneplus13t fix-signal-oneplus13T oneplus13t-fix-signal oneplus13t-esim; do
     if [ -d "/data/adb/modules/${legacy}" ] && [ ! -e "/data/adb/modules/${legacy}/disable" ] && [ ! -e "/data/adb/modules/${legacy}/remove" ]; then
         CONFLICTS="${CONFLICTS:+${CONFLICTS}, }${legacy}"
     fi
@@ -250,21 +314,21 @@ done
 
 if [ -z "$CONFLICTS" ]; then
     emit_item "conflict_mod" "signal" "ok" \
-        "冲突信号模块检测" \
+        "旧版独立模块冲突检测" \
         "无冲突模块" \
-        "扫描目录: /data/adb/modules;;检测项: fix-signal-oneplus13t / oneplus13t-fix-signal;;结果: 未发现冲突" \
+        "扫描目录: /data/adb/modules;;检测项: fix-signal-oneplus13t / oneplus13t-fix-signal / oneplus13t-esim;;结果: 未发现冲突" \
         ""
 else
     emit_item "conflict_mod" "signal" "warn" \
-        "冲突信号模块检测" \
-        "发现旧版独立信号模块: ${CONFLICTS}" \
+        "旧版独立模块冲突检测" \
+        "发现旧版独立模块: ${CONFLICTS}" \
         "冲突模块: ${CONFLICTS}" \
-        "信号修补已内置于 oneplus13t-fix，请在 Root 管理器中禁用或卸载上述旧模块后重启。"
+        "信号与 eSIM 修补已内置于 oneplus13t-fix，请在 Root 管理器中禁用或卸载上述旧模块后重启。"
 fi
 
 # --- [Battery 1] Power Profile (6260 mAh) & Settings Umount Check ---
 PP_MOUNTED=0
-is_mounted "/odm/etc/power_profile" && PP_MOUNTED=1
+is_odm_patched "/odm/etc/power_profile" "/odm/etc" && PP_MOUNTED=1
 PP_XML="/odm/etc/power_profile/power_profile.xml"
 PP_CAP=""
 if [ -f "$PP_XML" ]; then
@@ -318,7 +382,7 @@ fi
 
 # --- [Battery 2] Fastchg 24821 & Silicon-Carbon Tables ---
 FC_MOUNTED=0
-is_mounted "/odm/firmware/fastchg" && FC_MOUNTED=1
+is_odm_patched "/odm/firmware/fastchg" "/odm/firmware" && FC_MOUNTED=1
 FC_24821=0
 [ -d "/odm/firmware/fastchg/24821" ] && FC_24821=1
 FC_TABLES=0
@@ -345,6 +409,43 @@ else
         "未挂载，仍为原厂 13s (24875) 快充配置" \
         "目录挂载: 未挂载 /odm/firmware/fastchg;;机型目录 24821: $( [ "$FC_24821" -eq 1 ] && echo '存在' || echo '缺失' )" \
         "请确认模块已启用并重启设备。"
+fi
+
+# --- [Battery 3] UFCS Fast Charging (Optional, Default OFF) ---
+DEV_CFG="/odm/etc/devices_config/devices_config.json"
+UFCS_ACTIVE=0
+[ -f "$DEV_CFG" ] && grep -q '"ufcs_support"[[:space:]]*:[[:space:]]*true' "$DEV_CFG" 2>/dev/null && UFCS_ACTIVE=1
+UFCS_DEV=0
+[ -c "/dev/ufcs_dev" ] && UFCS_DEV=1
+
+if [ "$ENABLE_UFCS" != "1" ]; then
+    if [ "$UFCS_ACTIVE" -eq 1 ]; then
+        emit_item "ufcs" "battery" "warn" \
+            "UFCS 融合快充 (可选·默认关闭)" \
+            "开关已关闭，但当前仍处于开启状态（重启后还原）" \
+            "配置开关: 关闭 (ENABLE_UFCS=0);;devices_config.json: ufcs_support=true;;/dev/ufcs_dev: $( [ "$UFCS_DEV" -eq 1 ] && echo '存在' || echo '不存在' )" \
+            "请重启设备恢复原厂配置。"
+    else
+        emit_item "ufcs" "battery" "off" \
+            "UFCS 融合快充 (可选·默认关闭)" \
+            "未开启（保持原厂 OxygenOS 策略）" \
+            "配置开关: 关闭 (ENABLE_UFCS=0);;devices_config.json: ufcs_support=false;;/dev/ufcs_dev: $( [ "$UFCS_DEV" -eq 1 ] && echo '存在' || echo '不存在' )" \
+            ""
+    fi
+else
+    if [ "$UFCS_ACTIVE" -eq 1 ]; then
+        emit_item "ufcs" "battery" "ok" \
+            "UFCS 融合快充 (可选)" \
+            "已启用 ufcs_support=true" \
+            "配置开关: 开启 (ENABLE_UFCS=1);;配置文件: ${DEV_CFG};;ufcs_support: true;;/dev/ufcs_dev: $( [ "$UFCS_DEV" -eq 1 ] && echo '存在' || echo '不存在' )" \
+            ""
+    else
+        emit_item "ufcs" "battery" "warn" \
+            "UFCS 融合快充 (可选)" \
+            "开关已开启，等待重启生效" \
+            "配置开关: 开启 (ENABLE_UFCS=1);;当前 ufcs_support: false;;/dev/ufcs_dev: $( [ "$UFCS_DEV" -eq 1 ] && echo '存在' || echo '不存在' )" \
+            "请重启设备以挂载启用 UFCS 的 devices_config.json。"
+    fi
 fi
 
 # --- [Camera 1] Core Libraries ---
@@ -459,7 +560,95 @@ else
         "未屏蔽可能导致部分拍摄模式异常，请检查启动日志。"
 fi
 
-# --- [System 1] Device & OOS 15 dtbo Check ---
+# --- [System 1] Thermal 24821 Profiles ---
+THERM_DIR="${MODDIR}/optional/thermal"
+THERM_BUNDLED=0
+THERM_ACTIVE=0
+for pair in \
+    "sys_high_temp_protect_OPPO_24821.xml:/odm/etc/temperature_profile/sys_high_temp_protect_OPPO_24875.xml" \
+    "sys_thermal_control_config.xml:/odm/etc/temperature_profile/sys_thermal_control_config.xml" \
+    "horae_target.conf:/odm/etc/horae/horae_target.conf"; do
+    _src="${THERM_DIR}/${pair%%:*}"
+    _dst="${pair#*:}"
+    if [ -f "$_src" ]; then
+        THERM_BUNDLED=$((THERM_BUNDLED + 1))
+        cmp -s "$_src" "$_dst" 2>/dev/null && THERM_ACTIVE=$((THERM_ACTIVE + 1))
+    fi
+done
+
+if [ "$ENABLE_THERMAL" != "1" ]; then
+    emit_item "thermal" "system" "off" \
+        "24821 温控与高温保护" \
+        "已关闭（使用 OxygenOS 13s 原厂温控）" \
+        "配置开关: 关闭 (ENABLE_THERMAL=0);;已打包 ColorOS 温控数: ${THERM_BUNDLED}/3" \
+        ""
+elif [ "$THERM_BUNDLED" -eq 0 ]; then
+    emit_item "thermal" "system" "info" \
+        "24821 温控与高温保护" \
+        "已启用 · 待通过 Update Module 同步 ColorOS 24821 温控文件" \
+        "配置开关: 开启 (ENABLE_THERMAL=1);;已打包 ColorOS 温控数: 0/3;;说明: 为避免错配，仅在同步原厂 ColorOS 24821 加密温控与 horae 文件后挂载" \
+        "待确认测试版无误后，执行 GitHub Actions 的 Update Module 即可自动从 ColorOS 全量包同步 24821 温控与 Wi-Fi 文件。"
+elif [ "$THERM_ACTIVE" -eq "$THERM_BUNDLED" ]; then
+    emit_item "thermal" "system" "ok" \
+        "24821 温控与高温保护" \
+        "已生效 (${THERM_ACTIVE}/${THERM_BUNDLED} 项 ColorOS 24821 温控)" \
+        "配置开关: 开启 (ENABLE_THERMAL=1);;生效数量: ${THERM_ACTIVE}/${THERM_BUNDLED}" \
+        ""
+else
+    emit_item "thermal" "system" "warn" \
+        "24821 温控与高温保护" \
+        "开关已开启，当前生效 ${THERM_ACTIVE}/${THERM_BUNDLED}（请重启）" \
+        "配置开关: 开启 (ENABLE_THERMAL=1);;生效数量: ${THERM_ACTIVE}/${THERM_BUNDLED}" \
+        "请重启设备以应用 ColorOS 24821 温控配置。"
+fi
+
+# --- [System 2] Wi-Fi SAR / RF Tuning (Optional, Default OFF) ---
+WIFI_SAR="/odm/etc/wifi/wifisar.cfg"
+WIFI_OPT="${MODDIR}/optional/wifi"
+WIFI_SAR_MOUNTED=0
+is_mounted "$WIFI_SAR" && WIFI_SAR_MOUNTED=1
+WIFI_BDF_MOUNTED=0
+is_mounted "/odm/etc/wifi/peach/bdwlan.elf" && WIFI_BDF_MOUNTED=1
+WIFI_SAR_CLEAN=0
+if [ -f "$WIFI_SAR" ] && ! grep -qE '^idx:[^;]+;\[([1-9]|[0-9]{2,}|0,[1-9])' "$WIFI_SAR" 2>/dev/null; then
+    WIFI_SAR_CLEAN=1
+fi
+WIFI_COS_BUNDLED=0
+[ -f "${WIFI_OPT}/wifisar.cfg" ] && WIFI_COS_BUNDLED=1
+
+if [ "$ENABLE_WIFI" != "1" ]; then
+    if [ "$WIFI_SAR_MOUNTED" -eq 1 ] || [ "$WIFI_BDF_MOUNTED" -eq 1 ]; then
+        emit_item "wifi_sar" "system" "warn" \
+            "Wi-Fi 区域 SAR 解除 / 射频 (可选·默认关闭)" \
+            "开关已关闭，当前仍处于挂载状态（重启后还原）" \
+            "配置开关: 关闭 (ENABLE_WIFI=0);;wifisar.cfg 挂载: ${WIFI_SAR_MOUNTED};;bdwlan.elf 挂载: ${WIFI_BDF_MOUNTED}" \
+            "请重启设备恢复原厂 Wi-Fi 配置。"
+    else
+        emit_item "wifi_sar" "system" "off" \
+            "Wi-Fi 区域 SAR 解除 / 射频 (可选·默认关闭)" \
+            "未开启（保持原厂 Wi-Fi 与 6GHz 法规配置）" \
+            "配置开关: 关闭 (ENABLE_WIFI=0);;ColorOS Wi-Fi 预置包: $( [ "$WIFI_COS_BUNDLED" -eq 1 ] && echo '已内置' || echo '动态 SAR 解除模式' );;regdb.bin: 始终保留原厂不改动" \
+            ""
+    fi
+else
+    if [ "$WIFI_SAR_MOUNTED" -eq 1 ] || [ "$WIFI_SAR_CLEAN" -eq 1 ]; then
+        WIFI_MODE_STR="动态解除印度 SAR 降功率 ([0,0])"
+        [ "$WIFI_COS_BUNDLED" -eq 1 ] && WIFI_MODE_STR="已加载 ColorOS 24821 Wi-Fi 校准"
+        emit_item "wifi_sar" "system" "ok" \
+            "Wi-Fi 区域 SAR 解除 / 射频 (可选)" \
+            "已生效 · ${WIFI_MODE_STR}" \
+            "配置开关: 开启 (ENABLE_WIFI=1);;wifisar.cfg 挂载: $( [ "$WIFI_SAR_MOUNTED" -eq 1 ] && echo '已挂载' || echo '原生' );;bdwlan.elf 挂载: $( [ "$WIFI_BDF_MOUNTED" -eq 1 ] && echo '已挂载 ColorOS BDF' || echo '保持原厂' );;regdb.bin: 保留原厂 (保护 6GHz)" \
+            ""
+    else
+        emit_item "wifi_sar" "system" "warn" \
+            "Wi-Fi 区域 SAR 解除 / 射频 (可选)" \
+            "开关已开启，等待重启生效" \
+            "配置开关: 开启 (ENABLE_WIFI=1);;wifisar.cfg 挂载: 未挂载" \
+            "请重启设备使 Wi-Fi SAR / 射频配置生效。"
+    fi
+fi
+
+# --- [System 3] Device & OOS 15 dtbo Check ---
 if [ "$PRJNAME" = "24821" ]; then
     if [ -n "$KERNEL_VER" ] && [ "$(ver_num "$KERNEL_VER")" -ge "$(ver_num "6.6.89")" ]; then
         emit_item "dtbo" "system" "ok" \
@@ -496,7 +685,7 @@ printf 'MOUNT\t%s\t%s\n' "$MASK_PATH" "$MASK_STATE"
 # =============================================================================
 echo "@LOG"
 if [ -f "${MODDIR}/post-fs-data.log" ]; then
-    tail -n 120 "${MODDIR}/post-fs-data.log"
+    tail -n 150 "${MODDIR}/post-fs-data.log"
 else
     echo "(post-fs-data.log 尚未生成，请重启设备后再查看)"
 fi
